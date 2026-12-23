@@ -32,9 +32,9 @@ console.log(segments)
 
 ## API reference
 
-### `getMostReplayed(videoId, options?)`
+### `getMostReplayed(video, options?)`
 
-- `videoId` (string): an 11-character YouTube video id.
+- `video` (string): an 11-character YouTube video id, or a YouTube video URL.
 - `options.parts` (positive integer, default `3`): the most segments to return.
 - `options.httpClient` (optional): injectable HTTP client implementing the
   `HttpClient` interface from `@ytutils/core`, for testing or proxying.
@@ -78,7 +78,7 @@ Errors are `YtUtilsError` from `@ytutils/core` with a `code`:
 
 | code             | when                                                        |
 | ---------------- | ----------------------------------------------------------- |
-| `INVALID_INPUT`  | not a video id, or `parts` is not a positive integer        |
+| `INVALID_INPUT`  | not a video id or URL, or `parts` is not a positive integer |
 | `NOT_FOUND`      | YouTube shows no heatmap: few views, or no such video       |
 | `UPSTREAM_ERROR` | the watch page could not be fetched                         |
 | `PARSING_ERROR`  | the watch page no longer has the shape this package expects |

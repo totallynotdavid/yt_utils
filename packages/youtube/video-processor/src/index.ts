@@ -1,10 +1,12 @@
-export { processVideo } from './application/process_video'
+export { processVideo } from './process_video'
 export type {
   AudioFormat,
+  DownloadProgress,
   OutputArtifact,
   OutputFormat,
+  ProcessVideoOptions,
   ProcessVideoRequest,
   Quality,
   VideoFormat,
   VideoSize,
-} from './domain/types'
+} from './types'

@@ -1,123 +1,89 @@
-import { afterAll, beforeAll, describe, expect, test } from 'vitest'
-import { copyFile, mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { spawn, spawnSync } from 'node:child_process'
+import { spawnSync } from 'node:child_process'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import {
-  splitVideo,
-  probe,
-  fetchVideo,
-  defaultBinaries,
-  VideoError,
-  isErrnoException,
-  type VideoErrorCode,
-  type Chunk,
-} from '@ytutils/video-chunker'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-let dir: string
-let sourcePath: string
+import { runCommand } from '@ytutils/core'
 
-const hasMediaBinaries = [defaultBinaries.ffmpeg, defaultBinaries.ffprobe].every((binary) => {
-  const err = spawnSync(binary, ['--version'], { stdio: 'ignore' }).error
-  return !isErrnoException(err) || err.code !== 'ENOENT'
-})
+import { probe, run, splitVideo, type Chunk } from '../src'
 
-async function expectVideoError(work: Promise<unknown>, code: VideoErrorCode): Promise<void> {
-  const error = await work.then(
-    () => null,
-    (caught: unknown) => caught
-  )
-  expect(error).toBeInstanceOf(VideoError)
-  if (error instanceof VideoError) expect(error.code).toBe(code)
-}
+const hasMediaBinaries = ['ffmpeg', 'ffprobe'].every(
+  (binary) => spawnSync(binary, ['-version'], { stdio: 'ignore' }).status === 0
+)
 
 describe.runIf(hasMediaBinaries)('video chunker media operations', () => {
+  let dir: string
+  let sourcePath: string
+  let notMedia: string
+
   beforeAll(async () => {
     dir = await mkdtemp(join(tmpdir(), 'split-'))
     sourcePath = join(dir, 'source.mp4')
-    const proc = spawn(defaultBinaries.ffmpeg, [
-      '-hide_banner',
-      '-loglevel',
-      'error',
-      '-y',
+    notMedia = join(dir, 'not-media.mp4')
+    await writeFile(notMedia, 'this is not media')
+    const testVideo = 'testsrc=duration=25:size=320x240:rate=30'
+    await runCommand([
+      'ffmpeg',
       '-f',
       'lavfi',
       '-i',
-      'testsrc=duration=25:size=320x240:rate=30',
+      testVideo,
       '-pix_fmt',
       'yuv420p',
       '-g',
       '30',
       sourcePath,
     ])
-    const code = await new Promise<number | null>((resolve, reject) => {
-      proc.once('error', reject)
-      proc.once('close', resolve)
-    })
-    if (code !== 0) throw new Error('could not encode test fixture')
   })
 
   afterAll(async () => {
     await rm(dir, { recursive: true, force: true })
   })
 
-  test('probe measures duration and size', async () => {
-    const info = await probe(sourcePath)
-    expect(info.durationSeconds).toBeGreaterThan(20)
-    expect(info.sizeBytes).toBeGreaterThan(0)
-  })
-
-  test('splitVideo splits a file into chunks and fires onChunk for each', async () => {
+  it('splits a file, reports each chunk, and ignores chunks of an earlier run', async () => {
     const seen: Chunk[] = []
+
+    const earlier = await splitVideo(sourcePath, { outDir: dir, chunkSeconds: 5 })
     const chunks = await splitVideo(sourcePath, {
       outDir: dir,
       chunkSeconds: 10,
-      onChunk: (chunk) => {
-        seen.push(chunk)
-      },
+      onChunk: (chunk) => seen.push(chunk),
     })
 
+    expect(earlier).toHaveLength(5)
     expect(chunks).toHaveLength(3)
-    expect(chunks.every((c) => c.sizeBytes > 0)).toBe(true)
-    expect(chunks.every((c) => c.durationSeconds > 0)).toBe(true)
-    expect(seen).toHaveLength(3)
+    expect(chunks.reduce((sum, chunk) => sum + chunk.durationSeconds, 0)).toBeCloseTo(25, 0)
+    expect(chunks.every((chunk) => chunk.sizeBytes > 0)).toBe(true)
+    expect(seen).toEqual(chunks)
   })
 
-  test("a re-run in the same directory ignores the previous run's leftover chunks", async () => {
-    const reuse = await mkdtemp(join(tmpdir(), 'split-reuse-'))
-    const path = join(reuse, 'source.mp4')
-    await copyFile(sourcePath, path)
+  it('measures duration and size', async () => {
+    const info = await probe(sourcePath)
 
-    const first = await splitVideo(path, { outDir: reuse, chunkSeconds: 5 })
-    expect(first.length).toBeGreaterThan(3)
-
-    // The manifest only lists this run's files, so the stale chunk_003+ are excluded.
-    const second = await splitVideo(path, { outDir: reuse, chunkSeconds: 10 })
-    expect(second).toHaveLength(3)
-
-    await rm(reuse, { recursive: true, force: true })
+    expect(info.durationSeconds).toBeCloseTo(25, 0)
+    expect(info.sizeBytes).toBeGreaterThan(0)
   })
 
-  test('splitVideo throws SPLIT_FAILED when ffmpeg cannot read the input', async () => {
-    const bad = join(dir, 'not-a-video.mp4')
-    await writeFile(bad, 'this is not media')
+  it('rejects a file that is not media', async () => {
+    const failure = { code: 'PROCESS_EXEC_ERROR' }
 
-    await expectVideoError(splitVideo(bad, { outDir: dir, chunkSeconds: 5 }), 'SPLIT_FAILED')
-  })
-
-  test('probe throws PROBE_FAILED on a file ffprobe cannot read', async () => {
-    const bad = join(dir, 'not-media.mp4')
-    await writeFile(bad, 'this is not media')
-
-    await expectVideoError(probe(bad), 'PROBE_FAILED')
-  })
-
-  test('fetchVideo throws FETCH_FAILED when yt-dlp exits nonzero', async () => {
-    // `false` exits nonzero with no output, standing in for a failing yt-dlp.
-    await expectVideoError(
-      fetchVideo('https://example.com/x', { outDir: dir, binaries: { ytdlp: 'false' } }),
-      'FETCH_FAILED'
+    await expect(probe(notMedia)).rejects.toMatchObject(failure)
+    await expect(splitVideo(notMedia, { outDir: dir, chunkSeconds: 5 })).rejects.toMatchObject(
+      failure
     )
+  })
+})
+
+describe('run', () => {
+  const request = { url: 'dQw4w9WgXcQ', chunkSeconds: 60, outDir: 'output' }
+
+  it.each([
+    ['a playlist', { ...request, url: 'https://www.youtube.com/playlist?list=PLabc_123' }],
+    ['no output directory', { ...request, outDir: ' ' }],
+    ['a zero chunk length', { ...request, chunkSeconds: 0 }],
+  ])('rejects %s before it downloads', async (_name, invalid) => {
+    await expect(run(invalid)).rejects.toMatchObject({ code: 'INVALID_INPUT' })
   })
 })

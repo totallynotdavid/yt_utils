@@ -21,6 +21,7 @@
         "video-chunker": "dist/bin.js",
       },
       "dependencies": {
+        "@ytutils/core": "workspace:*",
         "@ytutils/video-chunker": "workspace:*",
       },
     },
@@ -43,6 +44,7 @@
       "name": "@ytutils/video-chunker",
       "dependencies": {
         "@ytutils/core": "workspace:*",
+        "@ytutils/video-processor": "workspace:*",
       },
     },
     "packages/youtube/video-processor": {

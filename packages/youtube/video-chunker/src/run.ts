@@ -1,25 +1,24 @@
-import { mkdir, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { join } from 'node:path'
 
-import type { Binaries } from './binaries'
-import { resolveBinaries, verifyBinaries } from './binaries'
-import { VideoError } from './errors'
+import { assertNonEmptyString, parseVideoId, runCommand, YtUtilsError } from '@ytutils/core'
+import { processVideo } from '@ytutils/video-processor'
+
 import type { OnProgress } from './events'
-import { fetchVideo } from './fetch'
-import type { ChunkRequest, ChunkResult, Source } from './media'
 import { probe } from './probe'
 import { splitVideo } from './split'
+import type { ChunkRequest, ChunkResult, Source } from './types'
 
-export interface RunOptions {
-  binaries?: Partial<Binaries>
+export type RunOptions = {
   signal?: AbortSignal
   onProgress?: OnProgress
 }
 
-function validateRequest(req: ChunkRequest): void {
-  if (!req.url?.trim()) throw new VideoError('INVALID_REQUEST', 'url is required')
-  if (!req.outDir?.trim()) throw new VideoError('INVALID_REQUEST', 'outDir is required')
-  if (!(req.chunkSeconds > 0)) {
-    throw new VideoError('INVALID_REQUEST', 'chunkSeconds must be greater than zero')
+function validateRequest(request: ChunkRequest): void {
+  parseVideoId(request.url)
+  assertNonEmptyString(request.outDir, 'outDir')
+  if (!(Number.isFinite(request.chunkSeconds) && request.chunkSeconds > 0)) {
+    throw new YtUtilsError('INVALID_INPUT', 'chunkSeconds must be greater than zero')
   }
 }
 
@@ -28,51 +27,40 @@ function percentOf(done: number, total: number | null): number {
   return Math.min(100, (done / total) * 100)
 }
 
-export async function run(req: ChunkRequest, opts: RunOptions = {}): Promise<ChunkResult> {
-  validateRequest(req)
-
-  const binaries = resolveBinaries(opts.binaries)
-  verifyBinaries(binaries)
-  await mkdir(req.outDir, { recursive: true })
-
-  const emit = opts.onProgress ?? (() => {})
-  const { signal } = opts
+async function splitInto(
+  sourceDir: string,
+  request: ChunkRequest,
+  { signal, onProgress: emit = () => {} }: RunOptions
+): Promise<ChunkResult> {
+  const { url, cookies, outDir, chunkSeconds } = request
 
   emit({ type: 'stage:start', stage: 'fetch' })
-  const fetched = await fetchVideo(req.url, {
-    outDir: req.outDir,
-    cookies: req.cookies,
-    binaries,
-    signal,
-    onProgress: ({ receivedBytes, totalBytes }) => {
-      emit({
-        type: 'fetch:progress',
-        percent: percentOf(receivedBytes, totalBytes),
-        receivedBytes,
-        totalBytes,
-      })
-    },
-  })
+  const { path, title } = await processVideo(
+    { videoId: url, format: 'mp4', outputDir: sourceDir, cookies },
+    {
+      signal,
+      onProgress: ({ receivedBytes, totalBytes }) => {
+        const percent = percentOf(receivedBytes, totalBytes)
+        emit({ type: 'fetch:progress', percent, receivedBytes, totalBytes })
+      },
+    }
+  )
   emit({ type: 'stage:done', stage: 'fetch' })
 
   emit({ type: 'stage:start', stage: 'probe' })
-  const source: Source = { ...fetched, ...(await probe(fetched.path, { binaries })) }
+  const source: Source = { path, title, ...(await probe(path)) }
   emit({ type: 'probed', source })
   emit({ type: 'stage:done', stage: 'probe' })
 
   emit({ type: 'stage:start', stage: 'split' })
-  const chunks = await splitVideo(fetched.path, {
-    outDir: req.outDir,
-    chunkSeconds: req.chunkSeconds,
-    binaries,
+  const totalSeconds = source.durationSeconds
+  const chunks = await splitVideo(path, {
+    outDir,
+    chunkSeconds,
     signal,
     onProgress: ({ processedSeconds }) => {
-      emit({
-        type: 'split:progress',
-        percent: percentOf(processedSeconds, source.durationSeconds),
-        processedSeconds,
-        totalSeconds: source.durationSeconds,
-      })
+      const percent = percentOf(processedSeconds, totalSeconds)
+      emit({ type: 'split:progress', percent, processedSeconds, totalSeconds })
     },
     onChunk: (chunk) => {
       emit({ type: 'chunk', chunk })
@@ -80,6 +68,22 @@ export async function run(req: ChunkRequest, opts: RunOptions = {}): Promise<Chu
   })
   emit({ type: 'stage:done', stage: 'split' })
 
-  if (req.keepSource !== true) await rm(source.path, { force: true })
-  return { source, chunks, outDir: req.outDir }
+  return { source, chunks, outDir }
+}
+
+export async function run(request: ChunkRequest, options: RunOptions = {}): Promise<ChunkResult> {
+  validateRequest(request)
+  // A missing tool should fail here, not after a long download.
+  await Promise.all([runCommand(['ffmpeg', '-version']), runCommand(['ffprobe', '-version'])])
+  await mkdir(request.outDir, { recursive: true })
+  if (request.keepSource) return splitInto(request.outDir, request, options)
+
+  // In a directory of its own, removing the download cannot remove a file that an
+  // earlier run was asked to keep.
+  const sourceDir = await mkdtemp(join(request.outDir, '.source-'))
+  try {
+    return await splitInto(sourceDir, request, options)
+  } finally {
+    await rm(sourceDir, { recursive: true, force: true })
+  }
 }

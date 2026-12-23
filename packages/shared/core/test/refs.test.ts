@@ -39,7 +39,14 @@ describe('parseQueryRef', () => {
 })
 
 describe('parseVideoId', () => {
-  it('rejects an id that is not 11 URL-safe characters', () => {
-    expect(() => parseVideoId('too-short')).toThrow(YtUtilsError)
+  it.each(['dQw4w9WgXcQ', 'https://youtu.be/dQw4w9WgXcQ'])('reads the id from %s', (input) => {
+    expect(parseVideoId(input)).toBe('dQw4w9WgXcQ')
   })
+
+  it.each(['too-short', 'https://www.youtube.com/playlist?list=PLabc_123'])(
+    'rejects %s',
+    (input) => {
+      expect(() => parseVideoId(input)).toThrow(YtUtilsError)
+    }
+  )
 })

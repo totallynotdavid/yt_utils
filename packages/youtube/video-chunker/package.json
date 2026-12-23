@@ -17,7 +17,8 @@
     "build": "bunup"
   },
   "dependencies": {
-    "@ytutils/core": "workspace:*"
+    "@ytutils/core": "workspace:*",
+    "@ytutils/video-processor": "workspace:*"
   },
   "engines": {
     "node": ">=22"

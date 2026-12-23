@@ -6,10 +6,10 @@ import type { GetMostReplayedOptions, MostReplayedResult } from './types'
 import { fetchWatchPage } from './watch_page'
 
 export async function getMostReplayed(
-  videoId: string,
+  video: string,
   options: GetMostReplayedOptions = {}
 ): Promise<MostReplayedResult> {
-  const id = parseVideoId(videoId)
+  const id = parseVideoId(video)
   const parts = options.parts ?? 3
   if (!Number.isInteger(parts) || parts <= 0) {
     throw new YtUtilsError('INVALID_INPUT', 'parts must be a positive integer')
