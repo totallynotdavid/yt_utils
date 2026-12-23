@@ -14,22 +14,10 @@
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run --root ../../..",
     "build": "bunup"
   },
   "dependencies": {
     "@ytutils/core": "workspace:*"
-  },
-  "devDependencies": {
-    "puppeteer": "^25.18.1"
-  },
-  "peerDependencies": {
-    "puppeteer": "^25.15.0"
-  },
-  "peerDependenciesMeta": {
-    "puppeteer": {
-      "optional": true
-    }
   },
   "engines": {
     "node": ">=22"

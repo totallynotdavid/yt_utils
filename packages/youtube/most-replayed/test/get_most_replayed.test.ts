@@ -3,95 +3,70 @@ import type { HttpClient } from '@ytutils/core'
 
 import { getMostReplayed } from '../src'
 
-function watchPageClient(html: string, requestedUrls: string[] = []): HttpClient {
-  return {
-    async request(req) {
-      requestedUrls.push(req.url)
-      return { status: 200, ok: true, text: html, json: null }
-    },
-  }
+const videoId = 'dQw4w9WgXcQ'
+
+function respond(text: string, status = 200): HttpClient {
+  return { request: async () => ({ status, ok: status === 200, text, json: null }) }
 }
 
-function watchPageWithMarkers(markers: Array<{ startMillis: string; durationMillis: string }>) {
-  const payload = {
-    frameworkUpdates: {
-      entityBatchUpdate: {
-        mutations: [
-          {
-            payload: {
-              macroMarkersListEntity: {
-                markersList: {
-                  markerType: 'MARKER_TYPE_HEATMAP',
-                  markers: markers.map((marker, index) => ({
-                    ...marker,
-                    heatMarkerIntensityScoreNormalized: 1 - index / 2,
-                  })),
-                },
-              },
-            },
-          },
-        ],
-      },
-    },
-  }
-  return `<script>var ytInitialPlayerResponse = ${JSON.stringify(payload)};</script>`
+function markerEntity(markerType: string, markers: unknown[]) {
+  return { payload: { macroMarkersListEntity: { markersList: { markerType, markers } } } }
 }
 
-const noMarkersPage = '<html><script>var ytInitialPlayerResponse = {};</script></html>'
+function watchPage(...mutations: unknown[]): string {
+  const data = { frameworkUpdates: { entityBatchUpdate: { mutations } } }
+  return `<script nonce="x">var ytInitialData = ${JSON.stringify(data)};</script>`
+}
 
-const svgMarkers = {
-  durationSec: 10,
-  markers: [{ startMillis: 0, durationMillis: 1000, intensityScoreNormalized: 1 }],
+/** Builds a page whose markers are 30 seconds wide, as in a 50-minute video. */
+function heatmapPage(intensities: number[]): string {
+  const markers = intensities.map((intensityScoreNormalized, index) => ({
+    startMillis: String(index * 30_000),
+    durationMillis: '30000',
+    intensityScoreNormalized,
+  }))
+  return watchPage(
+    markerEntity('MARKER_TYPE_CHAPTERS', [{ title: 'Intro' }]),
+    markerEntity('MARKER_TYPE_HEATMAP', markers)
+  )
 }
 
 describe('getMostReplayed', () => {
-  it('extracts json markers from the watch page fetched through the http client', async () => {
-    const requestedUrls: string[] = []
-    const httpClient = watchPageClient(
-      watchPageWithMarkers([
-        { startMillis: '1000', durationMillis: '1000' },
-        { startMillis: '2000', durationMillis: '1000' },
-      ]),
-      requestedUrls
-    )
+  it('ranks peaks by intensity and returns each one once, as whole markers', async () => {
+    // The 0.9 peak rises less above its surroundings than the 0.6 peak does.
+    const page = heatmapPage([0.1, 0.6, 0.1, 0.7, 0.95, 1, 0.7, 0.9, 0.7])
 
-    const result = await getMostReplayed('dQw4w9WgXcQ', { parts: 1, httpClient })
+    const result = await getMostReplayed(videoId, { httpClient: respond(page) })
 
-    expect(requestedUrls).toEqual(['https://www.youtube.com/watch?v=dQw4w9WgXcQ'])
-    expect(result.source).toBe('json')
-    expect(result.durationSec).toBe(3)
-    expect(result.segments).toHaveLength(1)
+    expect(result).toEqual({
+      videoId,
+      durationSec: 270,
+      segments: [
+        { position: 1, start: 120, end: 180, peak: 150, score: 1 },
+        { position: 2, start: 210, end: 240, peak: 210, score: 0.9 },
+        { position: 3, start: 30, end: 60, peak: 30, score: 0.6 },
+      ],
+    })
   })
 
-  it('falls back to svg when allowed and the page has no json markers', async () => {
-    const result = await getMostReplayed(
-      'dQw4w9WgXcQ',
-      { allowSvgFallback: true, httpClient: watchPageClient(noMarkersPage) },
-      { getSvgMarkersForVideo: async () => svgMarkers }
-    )
+  it('returns fewer segments than requested when the heatmap has fewer peaks', async () => {
+    const page = heatmapPage([1, 0.3, 0.31, 0.3])
 
-    expect(result.source).toBe('svg')
-    expect(result.durationSec).toBe(10)
-  })
+    const { segments } = await getMostReplayed(videoId, { parts: 5, httpClient: respond(page) })
 
-  it('uses svg without reading the watch page when strategy is svg', async () => {
-    const requestedUrls: string[] = []
-    const result = await getMostReplayed(
-      'dQw4w9WgXcQ',
-      { strategy: 'svg', httpClient: watchPageClient(noMarkersPage, requestedUrls) },
-      { getSvgMarkersForVideo: async () => svgMarkers }
-    )
-
-    expect(result.source).toBe('svg')
-    expect(requestedUrls).toEqual([])
+    expect(segments).toEqual([{ position: 1, start: 0, end: 30, peak: 0, score: 1 }])
   })
 
   it.each([
-    ['strategy is json', { strategy: 'json' }],
-    ['auto is used and svg fallback is disabled', {}],
-  ] as const)('throws NOT_FOUND when %s and the page has no markers', async (_name, options) => {
-    await expect(
-      getMostReplayed('dQw4w9WgXcQ', { ...options, httpClient: watchPageClient(noMarkersPage) })
-    ).rejects.toMatchObject({ code: 'NOT_FOUND' })
+    ['the video has no heatmap', respond(watchPage()), 'NOT_FOUND'],
+    ['the page has no initial data', respond('<html>consent</html>'), 'PARSING_ERROR'],
+    [
+      'the markers have an unknown shape',
+      respond(watchPage(markerEntity('MARKER_TYPE_HEATMAP', [{ start: 1 }]))),
+      'PARSING_ERROR',
+    ],
+    ['YouTube refuses the request', respond('', 429), 'UPSTREAM_ERROR'],
+  ])('throws when %s', async (_name, httpClient, code) => {
+    await expect(getMostReplayed(videoId, { httpClient })).rejects.toMatchObject({ code })
   })
 })
