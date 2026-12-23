@@ -39,8 +39,9 @@ export function formatSourceInfo(source: Source, chunkSeconds: number): string {
 
 export function formatSummary(result: ChunkResult): string {
   const totalBytes = result.chunks.reduce((sum, c) => sum + c.sizeBytes, 0)
+  const count = result.chunks.length
   const lines = [
-    `\nDone. ${result.chunks.length} chunks in ${result.outDir}/\n`,
+    `\nDone. ${count} ${count === 1 ? 'chunk' : 'chunks'} in ${result.outDir}/\n`,
     `  #   file                          length     size`,
     `  ─── ───────────────────────────── ────────── ──────────`,
   ]

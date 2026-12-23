@@ -1,4 +1,4 @@
-# Development
+# Contributing
 
 The repository uses Bun and Node, pinned in [`mise.toml`](../mise.toml),
 TypeScript, Vitest, OXLint, OXFmt, and Fallow. Run these commands from the
@@ -6,8 +6,8 @@ repository root. [Install mise](https://mise.jdx.dev/getting-started.html), then
 run `mise trust` once.
 
 Contributions change the TypeScript packages, the CLI, or their documentation.
-The [architecture document](../architecture.md) maps the boundaries a change
-must preserve.
+The [architecture document](../docs/architecture.md) maps the boundaries a
+change must preserve.
 
 ## Set up
 
@@ -21,10 +21,8 @@ bun run setup
 The video workflows also need `yt-dlp`, `ffmpeg`, and `ffprobe` on `PATH`. The
 video-chunker media tests skip when `ffmpeg` or `ffprobe` is missing. The
 YouTube EJS challenge solver needs a JavaScript runtime on `PATH`. yt-dlp can
-use Deno, Node, Bun, or QuickJS. The optional SVG strategy in
-`@ytutils/most-replayed` needs Puppeteer and a Chrome-compatible browser.
-API-backed examples need `YOUTUBE_API_KEY`. Copy
-[`.env.example`](../.env.example) to `.env` and fill in the key.
+use Deno, Node, Bun, or QuickJS. API-backed examples need `YOUTUBE_API_KEY`.
+Copy [`.env.example`](../.env.example) to `.env` and fill in the key.
 
 Development uses OXLint's type-aware backend from
 [`oxlint-tsgolint`](https://github.com/oxc-project/tsgolint), enabled by
@@ -82,5 +80,5 @@ output contract.
 ## Documentation
 
 Keep a package contract in its package README, a code boundary in
-[`architecture.md`](../architecture.md), and repository workflow here. Format
-Markdown with OXFmt through `bun run fix`.
+[`docs/architecture.md`](../docs/architecture.md), and repository workflow here.
+Format Markdown with OXFmt through `bun run fix`.

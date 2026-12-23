@@ -69,13 +69,15 @@ async function runFfmpeg(run: RunFfmpeg): Promise<void> {
     proc.once('close', resolve)
   })
 
-  await eachLine(proc.stdout, (line) => {
-    if (!line.startsWith(OUT_TIME)) return
-    const processedSeconds = Number(line.slice(OUT_TIME.length)) / 1_000_000
-    if (Number.isFinite(processedSeconds)) run.onProgress?.({ processedSeconds })
-  })
-
-  const stderr = await readText(proc.stderr)
+  // Read both at once: ffmpeg stops when either pipe fills up.
+  const [stderr] = await Promise.all([
+    readText(proc.stderr),
+    eachLine(proc.stdout, (line) => {
+      if (!line.startsWith(OUT_TIME)) return
+      const processedSeconds = Number(line.slice(OUT_TIME.length)) / 1_000_000
+      if (Number.isFinite(processedSeconds)) run.onProgress?.({ processedSeconds })
+    }),
+  ])
   if ((await exited) !== 0) {
     throw new VideoError('SPLIT_FAILED', `ffmpeg failed:\n${stderr.slice(-2000)}`)
   }

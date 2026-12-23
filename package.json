@@ -14,7 +14,7 @@
     "fix": "oxlint --fix packages apps && oxfmt .",
     "typecheck": "tsc -p tsconfig.json --noEmit && bun run --workspaces typecheck",
     "test": "vitest run",
-    "build": "for d in packages/*/* apps/*; do (cd \"$d\" && bun run build) || exit 1; done",
+    "build": "bun run --workspaces build",
     "check": "bun run lint && bun run typecheck && bun run test && bun run build"
   },
   "devDependencies": {

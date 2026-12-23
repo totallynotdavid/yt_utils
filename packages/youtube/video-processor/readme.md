@@ -1,7 +1,7 @@
 # @ytutils/video-processor
 
 `@ytutils/video-processor` downloads one YouTube video, optionally trims it, and
-converts it with `yt-dlp` and `ffmpeg`. It returns absolute paths for the files
+converts it with `yt-dlp` and `ffmpeg`. It returns the absolute path of the file
 it produces. Fixed-length chunking is provided by `@ytutils/video-chunker`.
 
 ## Use from the workspace
@@ -16,7 +16,8 @@ bun run setup
 bun run build
 ```
 
-Requires `yt-dlp` and `ffmpeg` on your `PATH`.
+Requires `yt-dlp`, `ffmpeg`, and a JavaScript runtime that yt-dlp supports
+(Deno, Node, Bun, or QuickJS) on your `PATH`.
 
 ## Smallest example
 
@@ -25,14 +26,14 @@ Requires `yt-dlp` and `ffmpeg` on your `PATH`.
 import { processVideo } from '@ytutils/video-processor'
 
 // Trim 0-10s and convert to opus audio
-const { artifacts } = await processVideo({
+const { path } = await processVideo({
   videoId: 'jNQXAC9IVRw',
   startTimeSec: 0,
   endTimeSec: 10,
   format: 'opus',
 })
 
-console.log(artifacts[0].path) // '/abs/path/media/jNQXAC9IVRw.opus'
+console.log(path) // '/abs/path/media/jNQXAC9IVRw_0-10.opus'
 ```
 
 ## Features
@@ -58,15 +59,18 @@ console.log(artifacts[0].path) // '/abs/path/media/jNQXAC9IVRw.opus'
 | `videoSize`    | `'small' \| 'medium' \| 'large'`                   | uncapped   | caps the download size (14 / 50 / 200 MB); video formats only |
 | `outputDir`    | string                                             | `'media'`  | directory for outputs, resolved against the cwd               |
 
-Returns a `ProcessVideoResult` whose `artifacts` array contains an
-`OutputArtifact` (`{ kind, format, path }`) per produced file. Output files are
-named `<outputDir>/<videoId>.<format>`. When the downloaded file is not already
-in the requested format, `artifacts` holds both the download and the converted
-file; otherwise it holds just the download.
+Returns an `OutputArtifact` (`{ kind, format, path }`). The file is
+`<outputDir>/<videoId>.<format>`, or
+`<outputDir>/<videoId>_<start>-<end>.<format>` for a trim, where an open end
+reads `end`. A repeated request replaces its earlier file.
+
+A trim re-encodes the media so that it starts and ends at the requested times. A
+video is also re-encoded when YouTube's best stream is not in the requested
+format, which is slow for long or high-resolution videos.
 
 The default `config` (audio format, qualities, output dir, size caps) can be
-overridden by passing a second argument. Every external process (yt-dlp and
-ffmpeg) runs through `runner`, an object with
+overridden by passing a second argument. yt-dlp, which calls ffmpeg, runs
+through `runner`, an object with
 `run(argv: string[]): Promise<{ stdout: string; stderr: string }>` that defaults
 to spawning the command without a shell.
 
@@ -74,15 +78,16 @@ to spawning the command without a shell.
 
 Errors are `YtUtilsError` from `@ytutils/core` with a `code`:
 
-| code                 | when                                  |
-| -------------------- | ------------------------------------- |
-| `INVALID_INPUT`      | bad video id, format, or trim range   |
-| `NOT_FOUND`          | the video is unavailable              |
-| `PROCESS_EXEC_ERROR` | yt-dlp or ffmpeg exited non-zero      |
-| `PARSING_ERROR`      | the yt-dlp output could not be parsed |
+| code                 | when                                |
+| -------------------- | ----------------------------------- |
+| `INVALID_INPUT`      | bad video id, format, or trim range |
+| `NOT_FOUND`          | the video is unavailable or private |
+| `DEPENDENCY_MISSING` | yt-dlp is not on `PATH`             |
+| `PROCESS_EXEC_ERROR` | yt-dlp exited non-zero              |
+| `PARSING_ERROR`      | yt-dlp reported no output file      |
 
 ## Links
 
-- [Architecture](../../../architecture.md)
+- [Architecture](../../../docs/architecture.md)
 - [Documentation index](../../../docs/readme.md)
 - [Source](./src/index.ts)

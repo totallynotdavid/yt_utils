@@ -1,18 +1,16 @@
 import { assertNonEmptyString, YtUtilsError } from './errors'
 
-export type VideoRef = { kind: 'video_id'; value: string } | { kind: 'video_url'; value: string }
-
-export type QueryRef = VideoRef | { kind: 'search_query'; value: string }
-
-export type ParsedYoutubeRef =
+export type YoutubeRef =
   | { kind: 'video'; id: string }
   | { kind: 'playlist'; id: string }
   | { kind: 'channel'; id: string }
 
+export type QueryRef = YoutubeRef | { kind: 'search'; query: string }
+
 const VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/u
-const VIDEO_URL_RE = /(?:youtube\.com\/watch\?v=|youtu\.be\/)([A-Za-z0-9_-]{11})/u
-const PLAYLIST_URL_RE = /[?&]list=([A-Za-z0-9_-]+)/u
-const CHANNEL_URL_RE = /youtube\.com\/(?:channel\/|@)([A-Za-z0-9_-]+)/u
+const YOUTUBE_URL_RE =
+  /^(?:https?:\/\/)?(?:(?:www|m|music)\.)?(youtube\.com|youtube-nocookie\.com|youtu\.be)\//iu
+const VIDEO_PATHS = new Set(['shorts', 'live', 'embed', 'v'])
 
 export function parseVideoId(input: string): string {
   const value = assertNonEmptyString(input, 'videoId')
@@ -23,46 +21,38 @@ export function parseVideoId(input: string): string {
   return value
 }
 
-export function parseYoutubeRef(input: string): ParsedYoutubeRef {
-  const value = assertNonEmptyString(input, 'input')
-
-  if (VIDEO_ID_RE.test(value)) {
-    return { kind: 'video', id: value }
-  }
-
-  const videoMatch = value.match(VIDEO_URL_RE)
-  if (videoMatch?.[1]) {
-    return { kind: 'video', id: videoMatch[1] }
-  }
-
-  const playlistMatch = value.match(PLAYLIST_URL_RE)
-  if (playlistMatch?.[1]) {
-    return { kind: 'playlist', id: playlistMatch[1] }
-  }
-
-  const channelMatch = value.match(CHANNEL_URL_RE)
-  if (channelMatch?.[1]) {
-    return { kind: 'channel', id: channelMatch[1] }
-  }
-
-  throw new YtUtilsError('INVALID_INPUT', `Input is not a supported YouTube ref: ${value}`)
+function videoIdFromUrl(host: string, url: URL): string | undefined {
+  const [first = '', second] = url.pathname.split('/').filter(Boolean)
+  if (host === 'youtu.be') return first
+  if (first === 'watch') return url.searchParams.get('v') ?? undefined
+  return VIDEO_PATHS.has(first) ? second : undefined
 }
 
+function channelFromUrl(url: URL): string | undefined {
+  const [first = '', second] = url.pathname.split('/').filter(Boolean)
+  if (first.startsWith('@')) return decodeURIComponent(first)
+  return first === 'channel' ? second : undefined
+}
+
+function refFromUrl(value: string): YoutubeRef | null {
+  const host = YOUTUBE_URL_RE.exec(value)?.[1]?.toLowerCase()
+  const address = /^https?:/iu.test(value) ? value : `https://${value}`
+  if (host === undefined || !URL.canParse(address)) return null
+
+  const url = new URL(address)
+  const videoId = videoIdFromUrl(host, url)
+  if (videoId !== undefined && VIDEO_ID_RE.test(videoId)) return { kind: 'video', id: videoId }
+
+  const playlistId = url.searchParams.get('list')
+  if (playlistId) return { kind: 'playlist', id: playlistId }
+
+  const channel = channelFromUrl(url)
+  return channel ? { kind: 'channel', id: channel } : null
+}
+
+/** Reads a video ID or a YouTube URL. Any other text is a search. */
 export function parseQueryRef(input: string): QueryRef {
   const value = assertNonEmptyString(input, 'query')
-
-  try {
-    const ref = parseYoutubeRef(value)
-    if (ref.kind === 'video') {
-      if (VIDEO_ID_RE.test(value)) {
-        return { kind: 'video_id', value: ref.id }
-      }
-
-      return { kind: 'video_url', value }
-    }
-
-    return { kind: 'video_url', value }
-  } catch {
-    return { kind: 'search_query', value }
-  }
+  if (VIDEO_ID_RE.test(value)) return { kind: 'video', id: value }
+  return refFromUrl(value) ?? { kind: 'search', query: value }
 }

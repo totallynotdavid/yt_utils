@@ -3,9 +3,9 @@
 This is the ordered index for repository-wide documentation. Package READMEs own
 package contracts. The architecture document owns code boundaries.
 
-1. [Development](./development.md) covers local setup, checks, builds, the CLI
-   workflow, and documentation changes.
-2. [Architecture](../architecture.md) maps packages and module boundaries.
+1. [Architecture](./architecture.md) maps packages and module boundaries.
+2. [Contributing](../.github/contributing.md) covers local setup, checks,
+   builds, the CLI workflow, and documentation changes.
 
 Start with the package README for a caller-facing API:
 

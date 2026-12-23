@@ -1,4 +1,4 @@
-import { FetchHttpClient, parseQueryRef, parseYoutubeRef, YtUtilsError } from '@ytutils/core'
+import { FetchHttpClient, parseQueryRef, YtUtilsError } from '@ytutils/core'
 
 import type { MetadataOptions, MetadataResult } from '../domain/types'
 import { getVideoDetails, searchYoutubeMedia } from '../infra/youtube_api'
@@ -21,21 +21,14 @@ export async function getMetadata(
 ): Promise<MetadataResult> {
   const fetchType = options?.fetchType ?? 'fullData'
   const httpClient = options?.httpClient ?? new FetchHttpClient()
-  const queryRef = parseQueryRef(input)
+  const ref = parseQueryRef(input)
 
   const base =
-    queryRef.kind === 'search_query'
-      ? await searchYoutubeMedia(httpClient, resolveApiKey(options?.apiKey), queryRef.value)
-      : (() => {
-          const parsed = parseYoutubeRef(queryRef.value)
-          return { mediaId: parsed.id, mediaType: parsed.kind }
-        })()
+    ref.kind === 'search'
+      ? await searchYoutubeMedia(httpClient, resolveApiKey(options?.apiKey), ref.query)
+      : { mediaId: ref.id, mediaType: ref.kind }
 
-  if (fetchType === 'idOnly') {
-    return base
-  }
-
-  if (base.mediaType !== 'video') {
+  if (fetchType === 'idOnly' || base.mediaType !== 'video') {
     return base
   }
 

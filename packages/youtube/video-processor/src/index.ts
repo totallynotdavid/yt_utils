@@ -4,7 +4,6 @@ export type {
   OutputArtifact,
   OutputFormat,
   ProcessVideoRequest,
-  ProcessVideoResult,
   Quality,
   VideoFormat,
   VideoSize,

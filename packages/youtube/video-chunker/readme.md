@@ -137,6 +137,6 @@ previous run's leftover chunks can't leak into this run's result.
 
 ## Links
 
-- [Architecture](../../../architecture.md)
+- [Architecture](../../../docs/architecture.md)
 - [Documentation index](../../../docs/readme.md)
 - [Source](./src/index.ts)

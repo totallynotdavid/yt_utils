@@ -24,7 +24,7 @@ export async function readDurationSeconds(path: string, ffprobe: string): Promis
       'default=noprint_wrappers=1:nokey=1',
       path,
     ],
-    { stdio: ['ignore', 'pipe', 'pipe'] }
+    { stdio: ['ignore', 'pipe', 'ignore'] }
   )
   const exited = new Promise<number | null>((resolve, reject) => {
     proc.once('error', reject)

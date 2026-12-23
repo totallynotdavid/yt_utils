@@ -1,8 +1,10 @@
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
+
+import { YT_DLP_ARGS } from '@ytutils/core'
 
 import type { Binaries } from './binaries'
 import { resolveBinaries, verifyBinaries } from './binaries'
-import { VideoError, isErrnoException } from './errors'
+import { VideoError } from './errors'
 import type { FetchProgress } from './events'
 import { eachLine } from './lines'
 import type { FetchedSource } from './media'
@@ -18,19 +20,6 @@ export interface FetchOptions {
 const PROGRESS_TEMPLATE =
   'PIPE|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s'
 
-// YouTube requires solving a JS "n challenge" to get real media formats. yt-dlp
-// only enables Deno by default, so we point it at whatever runtime is on PATH and
-// let it fetch the EJS solver scripts from GitHub if they are not bundled.
-function detectJsRuntime(): string | null {
-  for (const runtime of ['deno', 'node', 'bun', 'quickjs']) {
-    const err = spawnSync(runtime, ['--version'], { stdio: 'ignore' }).error
-    if (!isErrnoException(err) || err.code !== 'ENOENT') {
-      return runtime
-    }
-  }
-  return null
-}
-
 function asNumber(token: string | undefined): number | null {
   if (token === undefined || token === '' || token === 'NA') return null
   const value = Number(token)
@@ -43,6 +32,7 @@ export async function fetchVideo(url: string, opts: FetchOptions): Promise<Fetch
 
   const args = [
     binaries.ytdlp,
+    ...YT_DLP_ARGS,
     // Prefer best video+audio; fall back to best single stream.
     '-f',
     'bv*+ba/b',
@@ -58,13 +48,7 @@ export async function fetchVideo(url: string, opts: FetchOptions): Promise<Fetch
     'after_move:FILE|%(filepath)s',
     '-o',
     `${opts.outDir}/source.%(ext)s`,
-    // Downloads the EJS challenge solver from GitHub at run time if yt-dlp does
-    // not bundle it.
-    '--remote-components',
-    'ejs:github',
   ]
-  const runtime = detectJsRuntime()
-  if (runtime !== null) args.push('--js-runtimes', runtime)
   if (opts.cookies !== undefined && opts.cookies !== '') args.push('--cookies', opts.cookies)
   args.push(url)
 

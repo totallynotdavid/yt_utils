@@ -51,7 +51,7 @@ bun run build
 | -------------------------------------------------------------------------- | ------------------------------------------------------------- |
 | [`@ytutils/core`](./packages/shared/core/readme.md)                        | Shared errors, HTTP contracts, and YouTube reference parsing. |
 | [`@ytutils/metadata`](./packages/youtube/metadata/readme.md)               | YouTube IDs, references, searches, and video details.         |
-| [`@ytutils/most-replayed`](./packages/youtube/most-replayed/readme.md)     | Most-replayed segments from JSON or the rendered heatmap.     |
+| [`@ytutils/most-replayed`](./packages/youtube/most-replayed/readme.md)     | Most-replayed segments of a video, from YouTube's heatmap.    |
 | [`@ytutils/video-processor`](./packages/youtube/video-processor/readme.md) | Download, trim, and convert one video.                        |
 | [`@ytutils/video-chunker`](./packages/youtube/video-chunker/readme.md)     | Download, probe, and split a video into fixed-length chunks.  |
 | [`@ytutils/video-chunker-cli`](./apps/video-chunker-cli/readme.md)         | Run the chunk workflow from a terminal.                       |
@@ -59,8 +59,8 @@ bun run build
 ## Where to go next
 
 - [Manual](./docs/readme.md)
-- [Architecture](./architecture.md)
-- [Development](./docs/development.md)
+- [Architecture](./docs/architecture.md)
+- [Contributing](./.github/contributing.md)
 
 ## License
 
