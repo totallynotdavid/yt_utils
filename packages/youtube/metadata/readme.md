@@ -88,8 +88,10 @@ if (video.durationSeconds === undefined) {
 
 ### `getMetadata(input, options?)`
 
-- `input` (string): a YouTube URL (`youtube.com/watch?v=`, `youtu.be/`,
-  `playlist?list=`, `channel/` or `@handle`) or a free-text search query.
+- `input` (string): a video id, a YouTube URL (`watch?v=`, `youtu.be/`,
+  `shorts/`, `live/`, `embed/`, `playlist?list=`, `channel/` or `@handle`), or a
+  free-text search query. One word of exactly 11 letters, such as `programming`,
+  has the shape of a video id and is read as one.
 - `options.fetchType` (`'idOnly' | 'fullData'`, default `'fullData'`):
   `'idOnly'` returns `mediaId` and `mediaType`; `'fullData'` additionally
   fetches the details below for videos.
@@ -100,17 +102,17 @@ if (video.durationSeconds === undefined) {
 
 Returns a `MetadataResult`:
 
-| field             | present on | meaning                                 |
-| ----------------- | ---------- | --------------------------------------- |
-| `mediaId`         | always     | video id, playlist id, or channel id    |
-| `mediaType`       | always     | `'video'`, `'playlist'`, or `'channel'` |
-| `durationIso`     | videos     | ISO-8601 duration, e.g. `PT3M33S`       |
-| `durationSeconds` | videos     | `durationIso` in seconds, e.g. `213`    |
-| `title`           | videos     | video title                             |
-| `channelTitle`    | videos     | channel that published the video        |
-| `thumbnailUrl`    | videos     | best available thumbnail                |
-| `viewCount`       | videos     | view count as a string                  |
-| `likeCount`       | videos     | like count as a string                  |
+| field             | present on | meaning                                                                      |
+| ----------------- | ---------- | ---------------------------------------------------------------------------- |
+| `mediaId`         | always     | video, playlist or channel id, or a channel's `@handle` when the URL has one |
+| `mediaType`       | always     | `'video'`, `'playlist'`, or `'channel'`                                      |
+| `durationIso`     | videos     | ISO-8601 duration, e.g. `PT3M33S`                                            |
+| `durationSeconds` | videos     | `durationIso` in seconds, e.g. `213`                                         |
+| `title`           | videos     | video title                                                                  |
+| `channelTitle`    | videos     | channel that published the video                                             |
+| `thumbnailUrl`    | videos     | best available thumbnail                                                     |
+| `viewCount`       | videos     | view count as a string                                                       |
+| `likeCount`       | videos     | like count as a string                                                       |
 
 The duration fields are absent when the API returns no duration for the video.
 
@@ -136,6 +138,6 @@ Errors are `YtUtilsError` from `@ytutils/core` with a `code`:
 
 ## Links
 
-- [Architecture](../../../architecture.md)
+- [Architecture](../../../docs/architecture.md)
 - [Documentation index](../../../docs/readme.md)
 - [Source](./src/index.ts)

@@ -1,15 +1,8 @@
 # @ytutils/most-replayed
 
-`@ytutils/most-replayed` extracts the most replayed segments of a YouTube video
-from the heatmap that the progress bar shows. The JSON strategy reads the watch
-page over HTTP; the SVG strategy uses optional headless Chrome.
-
-Two extraction strategies, usable independently:
-
-- **json**: reads heatmap markers from the watch page's player response. Plain
-  HTTP, no browser.
-- **svg**: renders the watch page in headless Chrome (via the optional peer
-  dependency `puppeteer`), hovers the progress bar, and parses the heatmap SVG.
+`@ytutils/most-replayed` returns the most replayed segments of a YouTube video.
+It reads the heatmap behind the progress bar from the public watch page, over
+plain HTTP and without an API key.
 
 ## Use from the workspace
 
@@ -23,78 +16,76 @@ bun run setup
 bun run build
 ```
 
-`puppeteer` is an optional peer dependency, only needed for the SVG strategy.
-The workspace already declares it as a development dependency, so
-`bun run setup` includes it.
-
 ## Smallest example
 
 <!-- prettier-ignore -->
 ```ts
 import { getMostReplayed } from '@ytutils/most-replayed'
 
-const result = await getMostReplayed('dQw4w9WgXcQ', { parts: 2 })
-console.log(result.source) // 'json'
-console.log(result.segments)
+const { segments } = await getMostReplayed('dQw4w9WgXcQ', { parts: 2 })
+console.log(segments)
 // [
-//   { position: 1, start: 0, end: 3, score: 0.1446 },
-//   { position: 2, start: 44, end: 47, score: 0.0593 },
+//   { position: 1, start: 0, end: 2.14, peak: 0, score: 1 },
+//   { position: 2, start: 40.66, end: 49.22, peak: 42.8, score: 0.2704 },
 // ]
 ```
 
-## Features
-
-- Read markers from watch-page JSON without a browser.
-- Read the rendered SVG heatmap through optional Puppeteer.
-- Rank the requested number of segments and report their source.
-- Inject marker strategies or an HTTP client for tests and proxying.
-
 ## API reference
 
-### `getMostReplayed(videoId, options?, deps?)`
+### `getMostReplayed(videoId, options?)`
 
 - `videoId` (string): an 11-character YouTube video id.
-- `options.parts` (positive integer, default `3`): how many top segments to
-  return.
-- `options.strategy` (`'auto' | 'json' | 'svg'`, default `'auto'`): `'auto'`
-  uses json and never falls back unless `allowSvgFallback` is set; `'json'` and
-  `'svg'` force one strategy.
-- `options.allowSvgFallback` (boolean, default `false`): with `'auto'`, try the
-  SVG strategy when the video has no json markers.
+- `options.parts` (positive integer, default `3`): the most segments to return.
 - `options.httpClient` (optional): injectable HTTP client implementing the
   `HttpClient` interface from `@ytutils/core`, for testing or proxying.
 
 Returns a `MostReplayedResult`:
 
-| field         | meaning                                                            |
-| ------------- | ------------------------------------------------------------------ |
-| `videoId`     | the requested video                                                |
-| `durationSec` | video length in seconds, derived from the heatmap markers          |
-| `source`      | which strategy produced the result: `'json'` or `'svg'`            |
-| `segments`    | top segments, ranked: `{ position, start, end, score }` in seconds |
+| field         | meaning                                                                         |
+| ------------- | ------------------------------------------------------------------------------- |
+| `videoId`     | the requested video                                                             |
+| `durationSec` | seconds the heatmap covers; can exceed the video's length by about a second     |
+| `segments`    | up to `parts` segments, most replayed first; empty when the heatmap has no peak |
 
-`deps` overrides the marker strategies themselves (`getJsonMarkersForVideo` /
-`getSvgMarkersForVideo`), which is how the tests inject fixtures.
+Each segment has these fields, in seconds:
+
+| field          | meaning                                                      |
+| -------------- | ------------------------------------------------------------ |
+| `position`     | rank, starting at 1                                          |
+| `start`, `end` | the range around the peak                                    |
+| `peak`         | start of the most replayed marker in the range               |
+| `score`        | YouTube's intensity at the peak, from 0 to 1 for the hottest |
+
+## How segments are chosen
+
+YouTube divides a video into about 100 markers of equal length and gives each
+one an intensity. A marker is therefore the finest resolution available: 2
+seconds in a 3-minute video, 160 seconds in a 4-hour one.
+
+Peaks are ranked by intensity. A segment grows from its peak over the
+neighbouring markers that stay close to it, and segments never overlap. Rises
+too small to be a peak are skipped, so a video can return fewer segments than
+`parts`.
+
+The start of a video often scores 1, because every viewer passes through it.
+
+YouTube labels some ranges "Most replayed" in its player. Its selection is not
+the same: it can leave out the opening, or label several ranges.
 
 ## Errors
 
 Errors are `YtUtilsError` from `@ytutils/core` with a `code`:
 
-| code                 | when                                                          |
-| -------------------- | ------------------------------------------------------------- |
-| `INVALID_INPUT`      | not a video id, bad `parts`, or unknown `strategy`            |
-| `NOT_FOUND`          | no heatmap markers were found through the selected strategies |
-| `TIMEOUT`            | SVG strategy: the watch page or heatmap didn't load in time   |
-| `DEPENDENCY_MISSING` | SVG strategy: Chrome could not be launched                    |
-| `UPSTREAM_ERROR`     | SVG strategy: the page could not be captured                  |
-
-The SVG strategy fails with `MissingPuppeteerError` (not a `YtUtilsError`) when
-`puppeteer` is not installed. On systems where Chrome's sandbox cannot start
-(e.g. Ubuntu 23.10+ with restricted user namespaces), the launch is retried
-without the sandbox automatically.
+| code             | when                                                        |
+| ---------------- | ----------------------------------------------------------- |
+| `INVALID_INPUT`  | not a video id, or `parts` is not a positive integer        |
+| `NOT_FOUND`      | YouTube shows no heatmap: few views, or no such video       |
+| `UPSTREAM_ERROR` | the watch page could not be fetched                         |
+| `PARSING_ERROR`  | the watch page no longer has the shape this package expects |
+| `TIMEOUT`        | the watch page took more than 30 seconds                    |
 
 ## Links
 
-- [Architecture](../../../architecture.md)
+- [Architecture](../../../docs/architecture.md)
 - [Documentation index](../../../docs/readme.md)
 - [Source](./src/index.ts)

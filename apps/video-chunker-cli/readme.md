@@ -107,11 +107,12 @@ git-ignored by default.
 
 ## Development
 
-Run repository checks from the [development guide](../../docs/development.md).
+Run repository checks from the
+[contributing guide](../../.github/contributing.md).
 
 ## Links
 
 - [Library workflow](../../packages/youtube/video-chunker/readme.md)
-- [Architecture](../../architecture.md)
+- [Architecture](../../docs/architecture.md)
 - [Documentation index](../../docs/readme.md)
 - [Source](./src/bin.ts)

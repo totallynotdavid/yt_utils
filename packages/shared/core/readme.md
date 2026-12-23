@@ -30,16 +30,18 @@ parseVideoId('dQw4w9WgXcQ') // 'dQw4w9WgXcQ'
 ## Features
 
 - `parseVideoId` validates 11-character YouTube video IDs.
-- `parseYoutubeRef` recognizes video IDs, `youtube.com/watch?v=`, `youtu.be/`,
-  `playlist?list=`, `channel/`, and `@handle` references.
-- `parseQueryRef` distinguishes direct video references from free-text search
-  queries.
+- `parseQueryRef` reads a video ID or a YouTube URL and returns
+  `{ kind: 'video' | 'playlist' | 'channel', id }`. It accepts `watch?v=`,
+  `youtu.be/`, `shorts/`, `live/`, `embed/`, `playlist?list=`, `channel/`, and
+  `@handle` URLs, with or without `https://`. A handle keeps its `@`, because it
+  is not a channel ID. Any other text returns `{ kind: 'search', query }`.
+- `YT_DLP_ARGS` holds the arguments every yt-dlp download from YouTube needs.
 - `YtUtilsError` carries the shared error code union.
 - `HttpClient`, `HttpRequest`, and `HttpResponse` define injectable HTTP
   contracts. `FetchHttpClient` uses `fetch` and a 15-second default timeout.
 
 ## Links
 
-- [Architecture](../../../architecture.md)
+- [Architecture](../../../docs/architecture.md)
 - [Documentation index](../../../docs/readme.md)
 - [Source](./src/index.ts)
