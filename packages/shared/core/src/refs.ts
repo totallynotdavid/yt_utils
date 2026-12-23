@@ -12,15 +12,6 @@ const YOUTUBE_URL_RE =
   /^(?:https?:\/\/)?(?:(?:www|m|music)\.)?(youtube\.com|youtube-nocookie\.com|youtu\.be)\//iu
 const VIDEO_PATHS = new Set(['shorts', 'live', 'embed', 'v'])
 
-export function parseVideoId(input: string): string {
-  const value = assertNonEmptyString(input, 'videoId')
-  if (!VIDEO_ID_RE.test(value)) {
-    throw new YtUtilsError('INVALID_INPUT', `Invalid YouTube video id: ${value}`)
-  }
-
-  return value
-}
-
 function videoIdFromUrl(host: string, url: URL): string | undefined {
   const [first = '', second] = url.pathname.split('/').filter(Boolean)
   if (host === 'youtu.be') return first
@@ -55,4 +46,15 @@ export function parseQueryRef(input: string): QueryRef {
   const value = assertNonEmptyString(input, 'query')
   if (VIDEO_ID_RE.test(value)) return { kind: 'video', id: value }
   return refFromUrl(value) ?? { kind: 'search', query: value }
+}
+
+/** Reads the video ID from a video ID or a YouTube video URL. */
+export function parseVideoId(input: string): string {
+  const value = assertNonEmptyString(input, 'video')
+  const ref = parseQueryRef(value)
+  if (ref.kind !== 'video') {
+    throw new YtUtilsError('INVALID_INPUT', `Not a YouTube video id or URL: ${value}`)
+  }
+
+  return ref.id
 }

@@ -9,11 +9,11 @@ README owns the caller-facing contract.
 
 | Path                                                                      | Responsibility                                                                                     |
 | ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| [`packages/shared/core`](../packages/shared/core)                         | Shared errors, HTTP contracts, YouTube reference parsing, and common yt-dlp arguments.             |
+| [`packages/shared/core`](../packages/shared/core)                         | Shared errors, HTTP contracts, YouTube reference parsing, and running external programs.           |
 | [`packages/youtube/metadata`](../packages/youtube/metadata)               | Resolves direct references and search queries, then reads video details from the YouTube Data API. |
 | [`packages/youtube/most-replayed`](../packages/youtube/most-replayed)     | Reads the heatmap from the watch page and ranks its peaks.                                         |
-| [`packages/youtube/video-processor`](../packages/youtube/video-processor) | Normalizes one processing request and has `yt-dlp` download, trim, and convert it.                 |
-| [`packages/youtube/video-chunker`](../packages/youtube/video-chunker)     | Downloads one URL, probes its media, and splits it with `ffmpeg`'s segment muxer.                  |
+| [`packages/youtube/video-processor`](../packages/youtube/video-processor) | Downloads one video with `yt-dlp`, which also trims and converts it.                               |
+| [`packages/youtube/video-chunker`](../packages/youtube/video-chunker)     | Has the processor download one video, probes it, and splits it with `ffmpeg`'s segment muxer.      |
 | [`apps/video-chunker-cli`](../apps/video-chunker-cli)                     | Parses CLI arguments and formats chunk workflow progress and summaries.                            |
 
 ## Dependency direction
@@ -22,30 +22,32 @@ README owns the caller-facing contract.
 @ytutils/core
 ├── @ytutils/metadata
 ├── @ytutils/most-replayed
-├── @ytutils/video-processor
-└── @ytutils/video-chunker
-    └── @ytutils/video-chunker-cli
+└── @ytutils/video-processor
+    └── @ytutils/video-chunker
+        └── @ytutils/video-chunker-cli
 ```
 
-Each package depends on the one above it. The CLI delegates download, probe, and
-split to the chunker package.
+Each package depends on the one above it, and every package can use core. Only
+the processor knows `yt-dlp`, so a change in how YouTube downloads work is made
+there once.
 
 ## Boundaries
 
 ### Core
 
-[`refs.ts`](../packages/shared/core/src/refs.ts) validates video IDs. Its
+[`refs.ts`](../packages/shared/core/src/refs.ts) reads references. Its
 `parseQueryRef` turns input into a video, playlist, or channel reference, or
-into a search. The metadata package decides when that needs the YouTube Data
-API.
+into a search, and `parseVideoId` accepts only a video. The metadata package
+decides when a reference needs the YouTube Data API.
 
 [`http.ts`](../packages/shared/core/src/http.ts) defines `HttpClient`,
 `HttpRequest`, and `HttpResponse`. `FetchHttpClient` performs fetches with a
 15-second default timeout. [`errors.ts`](../packages/shared/core/src/errors.ts)
 owns `YtUtilsError` and the shared error-code union.
 
-[`ytdlp.ts`](../packages/shared/core/src/ytdlp.ts) holds the arguments every
-YouTube download needs. The processor and the chunker both pass them.
+[`command.ts`](../packages/shared/core/src/command.ts) runs `yt-dlp`, `ffmpeg`,
+and `ffprobe` for the media packages. It turns a missing program or a failed
+exit into a `YtUtilsError`.
 
 ### Metadata
 
@@ -71,20 +73,20 @@ peaks. Only `heatmap.ts` knows the shape of YouTube's data.
 
 ### Video processor
 
-[`process_video.ts`](../packages/youtube/video-processor/src/application/process_video.ts)
-normalizes a request, downloads into a temporary directory inside the output
-directory, and moves the finished file out.
-[`ytdlp.ts`](../packages/youtube/video-processor/src/infra/ytdlp.ts) builds the
-`yt-dlp` command, which also trims and converts through `ffmpeg`. The defaults
-are in [`config.ts`](../packages/youtube/video-processor/src/domain/config.ts).
+[`process_video.ts`](../packages/youtube/video-processor/src/process_video.ts)
+downloads into a temporary directory inside the output directory and moves the
+finished file out.
+[`request.ts`](../packages/youtube/video-processor/src/request.ts) validates the
+request and fills in defaults.
+[`ytdlp.ts`](../packages/youtube/video-processor/src/ytdlp.ts) builds the
+`yt-dlp` command and reads its progress and result. It selects streams that
+already fit the requested format, so that `ffmpeg` rarely has to re-encode.
 
 ### Video chunker and CLI
 
 [`run.ts`](../packages/youtube/video-chunker/src/run.ts) validates a request,
-verifies `yt-dlp`, `ffmpeg`, and `ffprobe`, creates the output directory, then
-runs fetch, probe, and split.
-[`fetch.ts`](../packages/youtube/video-chunker/src/fetch.ts) handles `yt-dlp`
-progress and optional Netscape cookies.
+checks for `ffmpeg` and `ffprobe`, downloads through the processor, then probes
+and splits the file.
 [`probe.ts`](../packages/youtube/video-chunker/src/probe.ts) reads duration and
 file size. [`split.ts`](../packages/youtube/video-chunker/src/split.ts) invokes
 `ffmpeg` with `-c copy`, reads its segment manifest, and probes each written

@@ -13,6 +13,7 @@
     "start": "bun src/bin.ts"
   },
   "dependencies": {
+    "@ytutils/core": "workspace:*",
     "@ytutils/video-chunker": "workspace:*"
   },
   "engines": {

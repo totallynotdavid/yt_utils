@@ -1,6 +1,7 @@
 import { parseArgs } from 'node:util'
 
-import { run, VideoError, type ChunkRequest } from '@ytutils/video-chunker'
+import { YtUtilsError } from '@ytutils/core'
+import { run, type ChunkRequest } from '@ytutils/video-chunker'
 
 import { parseDuration } from './duration'
 import { createReporter } from './reporter'
@@ -66,7 +67,7 @@ function createRequest(url: string, values: CliValues, chunkSeconds: number): Ch
 }
 
 function formatRunError(error: unknown): string {
-  if (error instanceof VideoError) return `Error [${error.code}]: ${error.message}`
+  if (error instanceof YtUtilsError) return `Error [${error.code}]: ${error.message}`
   return `Error: ${error instanceof Error ? error.message : String(error)}`
 }
 
@@ -74,10 +75,16 @@ async function runWithReporter(
   request: ChunkRequest,
   reporter: ReturnType<typeof createReporter>
 ): Promise<void> {
+  // Lets run() remove its unfinished download, which can be gigabytes.
+  const interrupt = new AbortController()
+  process.once('SIGINT', () => interrupt.abort())
+
   try {
-    const result = await run(request, { onProgress: reporter.onProgress })
+    const { signal } = interrupt
+    const result = await run(request, { signal, onProgress: reporter.onProgress })
     reporter.finish(result)
   } catch (error) {
+    if (interrupt.signal.aborted) process.exit(130)
     reporter.fail(formatRunError(error))
     process.exit(1)
   }

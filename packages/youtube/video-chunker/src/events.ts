@@ -1,18 +1,10 @@
-import type { Source, Chunk } from './media'
+import type { Chunk, Source } from './types'
 
-export interface FetchProgress {
-  receivedBytes: number
-  totalBytes: number | null
-}
-
-// ffmpeg reports no total while splitting, so there is no percent here.
-export interface SplitProgress {
-  processedSeconds: number
-}
+export type Stage = 'fetch' | 'probe' | 'split'
 
 export type RunEvent =
-  | { type: 'stage:start'; stage: string }
-  | { type: 'stage:done'; stage: string }
+  | { type: 'stage:start'; stage: Stage }
+  | { type: 'stage:done'; stage: Stage }
   | { type: 'fetch:progress'; percent: number; receivedBytes: number; totalBytes: number | null }
   | { type: 'probed'; source: Source }
   | { type: 'split:progress'; percent: number; processedSeconds: number; totalSeconds: number }
