@@ -41,6 +41,9 @@
     },
     "packages/youtube/video-chunker": {
       "name": "@ytutils/video-chunker",
+      "dependencies": {
+        "@ytutils/core": "workspace:*",
+      },
     },
     "packages/youtube/video-processor": {
       "name": "@ytutils/video-processor",
