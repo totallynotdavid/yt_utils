@@ -20,4 +20,10 @@ describe('spawnCommandRunner', () => {
       spawnCommandRunner.run([process.execPath, '-e', 'process.exit(3)'])
     ).rejects.toMatchObject({ code: 'PROCESS_EXEC_ERROR' })
   })
+
+  it('rejects with DEPENDENCY_MISSING when the command is not installed', async () => {
+    await expect(spawnCommandRunner.run(['ytutils-no-such-command'])).rejects.toMatchObject({
+      code: 'DEPENDENCY_MISSING',
+    })
+  })
 })

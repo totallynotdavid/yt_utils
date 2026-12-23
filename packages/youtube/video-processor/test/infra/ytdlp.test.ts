@@ -1,101 +1,93 @@
 import { describe, expect, it } from 'vitest'
 
+import { YtUtilsError } from '@ytutils/core'
+
 import type { NormalizedProcessVideoRequest } from '../../src/domain/normalize'
 import type { CommandRunner } from '../../src/infra/command'
 import { downloadWithYtDlp } from '../../src/infra/ytdlp'
 
-const baseRequest: NormalizedProcessVideoRequest = {
+const audioRequest: NormalizedProcessVideoRequest = {
   videoId: 'dQw4w9WgXcQ',
   kind: 'audio',
   format: 'opus',
   quality: 'best',
   outputDir: '/tmp/out',
 }
+const videoRequest = { ...audioRequest, kind: 'video', format: 'webm' } as const
 
-function captureRunner(
-  stdout: string,
-  stderr = ''
-): {
-  runner: CommandRunner
-  calls: string[][]
-} {
+function captureRunner(stdout: string): { runner: CommandRunner; calls: string[][] } {
   const calls: string[][] = []
   const runner: CommandRunner = {
-    async run(argv: string[]) {
+    async run(argv) {
       calls.push(argv)
-      return { stdout, stderr }
+      return { stdout, stderr: '' }
     },
   }
   return { runner, calls }
 }
 
-function flagValue(argv: string[], flag: string): string | undefined {
-  return argv[argv.indexOf(flag) + 1]
+function failingRunner(stderr: string): CommandRunner {
+  return {
+    run: async () => {
+      throw new YtUtilsError('PROCESS_EXEC_ERROR', 'Command failed', { exitCode: 1, stderr })
+    },
+  }
+}
+
+function flagValue(argv: string[] | undefined, flag: string): string | undefined {
+  return argv?.[argv.indexOf(flag) + 1]
 }
 
 describe('downloadWithYtDlp', () => {
-  it('builds an audio argv with --print, extract-audio, and audio-format', async () => {
-    const { runner, calls } = captureRunner('  /tmp/out/dQw4w9WgXcQ.opus  \n')
+  it('returns the path yt-dlp prints', async () => {
+    const { runner } = captureRunner('  /tmp/out/dQw4w9WgXcQ.opus  \n')
 
-    const result = await downloadWithYtDlp(baseRequest, runner)
-
-    expect(result).toBe('/tmp/out/dQw4w9WgXcQ.opus')
-    expect(calls[0]).toEqual([
-      'yt-dlp',
-      '--print',
-      'after_move:filepath',
-      '-f',
-      'bestaudio',
-      '--extract-audio',
-      '--audio-format',
-      'opus',
-      'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
-      '-P',
-      '/tmp/out',
-      '-o',
-      'dQw4w9WgXcQ.%(ext)s',
-    ])
+    expect(await downloadWithYtDlp(audioRequest, runner)).toBe('/tmp/out/dQw4w9WgXcQ.opus')
   })
 
   it.each([
-    ['audio quality worst', { quality: 'worst' }, '-f', 'worstaudio'],
+    ['the audio format', audioRequest, '--audio-format', 'opus'],
+    ['the worst audio', { ...audioRequest, quality: 'worst' }, '-f', 'worstaudio'],
+    ['the video format', videoRequest, '--recode-video', 'webm'],
     [
-      'a video size cap',
-      { kind: 'video', format: 'mp4', videoSizeMb: 50 },
-      '-f',
-      'bv*[ext=mp4][filesize<=50M]+ba[ext=m4a]/b[ext=mp4][filesize<=50M]',
-    ],
-    [
-      'video quality worst without a size cap',
-      { kind: 'video', format: 'mp4', quality: 'worst' },
+      'the worst video',
+      { ...videoRequest, quality: 'worst' },
       '-f',
       'worstvideo*+worstaudio/worst',
     ],
-    ['a closed time range', { startTimeSec: 10, endTimeSec: 20 }, '--download-sections', '*10-20'],
-    ['an open-start time range', { endTimeSec: 30 }, '--download-sections', '*-30'],
-    ['an open-end time range', { startTimeSec: 30 }, '--download-sections', '*30-inf'],
-  ] as const)('selects the yt-dlp flag for %s', async (_name, overrides, flag, expected) => {
-    const { runner, calls } = captureRunner('/tmp/out/dQw4w9WgXcQ.opus\n')
+    [
+      'a video size cap',
+      { ...videoRequest, videoSizeMb: 50 },
+      '-f',
+      'bv*[ext=mp4][filesize<=50M]+ba[ext=m4a]/b[ext=mp4][filesize<=50M]',
+    ],
+  ] as const)('asks yt-dlp for %s', async (_name, request, flag, expected) => {
+    const { runner, calls } = captureRunner('/tmp/out/file\n')
 
-    await downloadWithYtDlp({ ...baseRequest, ...overrides }, runner)
+    await downloadWithYtDlp(request, runner)
 
     expect(flagValue(calls[0], flag)).toBe(expected)
   })
 
-  it('does not extract audio for a video request', async () => {
-    const { runner, calls } = captureRunner('/tmp/out/dQw4w9WgXcQ.mp4\n')
+  it.each([
+    ['a closed range', { startTimeSec: 10, endTimeSec: 20 }, '*10-20', '10-20'],
+    ['an open start', { endTimeSec: 30 }, '*-30', '0-30'],
+    ['an open end', { startTimeSec: 30 }, '*30-inf', '30-end'],
+  ])('trims %s into a file of its own', async (_name, range, section, suffix) => {
+    const { runner, calls } = captureRunner('/tmp/out/file\n')
 
-    await downloadWithYtDlp({ ...baseRequest, kind: 'video', format: 'mp4' }, runner)
+    await downloadWithYtDlp({ ...audioRequest, ...range }, runner)
 
-    expect(calls[0]).not.toContain('--extract-audio')
+    expect(flagValue(calls[0], '--download-sections')).toBe(section)
+    expect(flagValue(calls[0], '-o')).toBe(`dQw4w9WgXcQ_${suffix}.%(ext)s`)
   })
 
   it.each([
-    ['stderr reports the video is unavailable', 'ERROR: Video unavailable', 'NOT_FOUND'],
-    ['stdout is empty and stderr has no marker', 'some unrelated stderr', 'PARSING_ERROR'],
-  ])('throws when %s', async (_name, stderr, code) => {
-    const { runner } = captureRunner('', stderr)
-
-    await expect(downloadWithYtDlp(baseRequest, runner)).rejects.toMatchObject({ code })
+    ['the video is unavailable', failingRunner('This video is unavailable'), 'NOT_FOUND'],
+    ['the video is private', failingRunner('Private video. Sign in if'), 'NOT_FOUND'],
+    ['yt-dlp fails otherwise', failingRunner('ERROR: HTTP Error 403'), 'PROCESS_EXEC_ERROR'],
+    ['yt-dlp prints no path', captureRunner('').runner, 'PARSING_ERROR'],
+  ])('throws when %s', async (_name, runner, code) => {
+    await expect(downloadWithYtDlp(audioRequest, runner)).rejects.toMatchObject({ code })
   })
 })

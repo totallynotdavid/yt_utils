@@ -2,12 +2,14 @@ import { spawn } from 'node:child_process'
 
 import { YtUtilsError } from '@ytutils/core'
 
+export type CommandOutput = { stdout: string; stderr: string }
+
 export interface CommandRunner {
-  run(argv: string[]): Promise<{ stdout: string; stderr: string }>
+  run(argv: string[]): Promise<CommandOutput>
 }
 
 export const spawnCommandRunner: CommandRunner = {
-  run(argv: string[]): Promise<{ stdout: string; stderr: string }> {
+  run(argv: string[]): Promise<CommandOutput> {
     const [command, ...args] = argv
     if (command === undefined) {
       return Promise.reject(
@@ -20,21 +22,19 @@ export const spawnCommandRunner: CommandRunner = {
       let stdout = ''
       let stderr = ''
 
-      child.stdout.on('data', (chunk: Buffer) => {
-        stdout += chunk.toString('utf8')
+      child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
+        stdout += chunk
       })
 
-      child.stderr.on('data', (chunk: Buffer) => {
-        stderr += chunk.toString('utf8')
+      child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
+        stderr += chunk
       })
 
-      child.on('error', (error) => {
+      child.on('error', (error: NodeJS.ErrnoException) => {
         reject(
-          new YtUtilsError('PROCESS_EXEC_ERROR', `Command failed: ${argv.join(' ')}`, {
-            error,
-            stdout,
-            stderr,
-          })
+          error.code === 'ENOENT'
+            ? new YtUtilsError('DEPENDENCY_MISSING', `${command} not found on PATH`, error)
+            : new YtUtilsError('PROCESS_EXEC_ERROR', `Command failed: ${argv.join(' ')}`, error)
         )
       })
 

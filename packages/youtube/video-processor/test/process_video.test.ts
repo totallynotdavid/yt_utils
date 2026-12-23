@@ -1,73 +1,59 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { mkdtemp, rm, stat } from 'node:fs/promises'
+import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { defaultVideoProcessorConfig } from '../src/domain/config'
 import type { CommandRunner } from '../src/infra/command'
 import { processVideo } from '../src'
 
-let root: string
+const videoId = 'dQw4w9WgXcQ'
+let outputDir: string
 
-beforeAll(async () => {
-  root = await mkdtemp(join(tmpdir(), 'process-video-'))
+beforeEach(async () => {
+  outputDir = join(await mkdtemp(join(tmpdir(), 'process-video-')), 'media')
 })
 
-afterAll(async () => {
-  await rm(root, { recursive: true, force: true })
+afterEach(async () => {
+  await rm(join(outputDir, '..'), { recursive: true, force: true })
 })
 
-function fakeRunner(downloaded: string): { runner: CommandRunner; commands: string[][] } {
-  const commands: string[][] = []
-  const runner: CommandRunner = {
+/** Writes a file where yt-dlp was told to, and a leftover next to it. */
+function fakeYtDlp(format: string): CommandRunner {
+  return {
     async run(argv) {
-      commands.push(argv)
-      return { stdout: argv[0] === 'yt-dlp' ? `${downloaded}\n` : '', stderr: '' }
+      const dir = argv[argv.indexOf('-P') + 1] ?? ''
+      const path = join(dir, `${videoId}.${format}`)
+      await writeFile(path, format)
+      await writeFile(join(dir, `${videoId}.part`), '')
+      return { stdout: `${path}\n`, stderr: '' }
     },
   }
-  return { runner, commands }
 }
 
 describe('processVideo', () => {
-  it('creates the output directory and returns one artifact in the requested format', async () => {
-    const outputDir = join(root, 'audio')
-    const { runner, commands } = fakeRunner(join(outputDir, 'dQw4w9WgXcQ.opus'))
+  it('leaves only finished files in the output directory, one per format', async () => {
+    const config = defaultVideoProcessorConfig
 
-    const result = await processVideo(
-      { videoId: 'dQw4w9WgXcQ', format: 'opus', outputDir },
-      defaultVideoProcessorConfig,
-      runner
-    )
+    const audio = await processVideo({ videoId, outputDir }, config, fakeYtDlp('opus'))
+    await processVideo({ videoId, format: 'mp4', outputDir }, config, fakeYtDlp('mp4'))
 
-    expect((await stat(outputDir)).isDirectory()).toBe(true)
-    expect(result.artifacts).toEqual([
-      { kind: 'audio', format: 'opus', path: join(outputDir, 'dQw4w9WgXcQ.opus') },
-    ])
-    expect(commands.map((argv) => argv[0])).toEqual(['yt-dlp'])
+    expect(audio).toEqual({
+      kind: 'audio',
+      format: 'opus',
+      path: join(outputDir, `${videoId}.opus`),
+    })
+    const files = await readdir(outputDir)
+    expect(new Set(files)).toEqual(new Set([`${videoId}.mp4`, `${videoId}.opus`]))
   })
 
-  it('converts with ffmpeg when the downloaded format differs', async () => {
-    const outputDir = join(root, 'video')
-    const { runner, commands } = fakeRunner(join(outputDir, 'dQw4w9WgXcQ.webm'))
+  it('removes the partial download when yt-dlp fails', async () => {
+    const runner: CommandRunner = { run: () => Promise.reject(new Error('interrupted')) }
 
-    const result = await processVideo(
-      { videoId: 'dQw4w9WgXcQ', format: 'mp4', outputDir },
-      defaultVideoProcessorConfig,
-      runner
-    )
-
-    expect(result.artifacts.map((artifact) => artifact.format)).toEqual(['webm', 'mp4'])
-    expect(result.artifacts[1]?.path).toBe(join(outputDir, 'dQw4w9WgXcQ.mp4'))
-    expect(commands[1]).toEqual([
-      'ffmpeg',
-      '-y',
-      '-i',
-      join(outputDir, 'dQw4w9WgXcQ.webm'),
-      '-c:v',
-      'libx264',
-      '-c:a',
-      'aac',
-      join(outputDir, 'dQw4w9WgXcQ.mp4'),
-    ])
+    await expect(
+      processVideo({ videoId, outputDir }, defaultVideoProcessorConfig, runner)
+    ).rejects.toThrow('interrupted')
+    expect(await readdir(outputDir)).toEqual([])
   })
 })

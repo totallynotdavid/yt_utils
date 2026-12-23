@@ -24,10 +24,6 @@ export type OutputArtifact = {
   path: string
 }
 
-export type ProcessVideoResult = {
-  artifacts: OutputArtifact[]
-}
-
 export type VideoProcessorConfig = {
   defaults: {
     audioFormat: AudioFormat
